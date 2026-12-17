@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>命运之绳 · PARTY</title>
+<style>
+:root{color-scheme:dark;--bg:#111827;--panel:#1d293b;--line:#34445b;--muted:#aab8ca;--gold:#f5d36b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#263a55,#101723 70%);color:#f5f7fb;font:15px system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:auto;padding:22px 16px 36px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(25px,5vw,38px);margin:0;letter-spacing:1px}.sub{color:var(--muted);margin:6px 0 18px}
+.panel{background:#1b293bdc;border:1px solid var(--line);border-radius:15px;padding:14px;margin-bottom:13px}
+.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}input,button{font:inherit;border-radius:9px;border:1px solid #465873;padding:10px 12px;background:#111d2c;color:white}
+input{min-width:0;flex:1}button{cursor:pointer;font-weight:700}button.primary{background:var(--gold);border-color:var(--gold);color:#222}
+button:disabled{opacity:.45;cursor:not-allowed}.tag{font-size:12px;border:1px solid #52657e;padding:5px 8px;border-radius:99px;color:#dce7f5}
+#game{width:100%;display:block;border-radius:12px;background:#b9d9e9;border:1px solid #52657e;touch-action:none}
+.hud{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#d6e1ef;font-size:13px;margin:9px 2px}
+.players{display:flex;gap:7px;flex-wrap:wrap}.player{font-size:12px;padding:6px 9px;border-radius:99px;background:#26364b;border:1px solid #40536c}
+.controls{color:var(--muted);font-size:13px;line-height:1.7}.hidden{display:none!important}
+kbd{background:#0e1928;border:1px solid #52657e;border-radius:5px;padding:2px 6px;color:white}
+a{color:#f5d36b;overflow-wrap:anywhere}
+#notice{color:#f5d36b;min-height:22px;font-size:13px}
+@media(max-width:600px){main{padding:14px 10px}.panel{padding:11px}}
+</style></head><body><main>
+<div class="top"><h1>命运之绳 <span style="color:#f5d36b">PARTY</span></h1><span class="tag">原创多人合作平台跳跃</span></div>
+<p class="sub">大家被同一条队伍绳索连接。协作跳跃、避开陷阱，全员抵达终点！</p>
+<section class="panel" id="lobby">
+ <div class="row"><input id="name" maxlength="12" placeholder="你的昵称" value="玩家"><input id="room" maxlength="8" placeholder="房间号（留空则创建）" style="max-width:220px"><button class="primary" id="join">创建 / 加入房间</button></div>
+ <p class="controls" style="margin-bottom:0">创建房间后，把浏览器地址栏中的链接分享给朋友。最多 12 人同时加入同一房间。</p>
+</section>
+<section class="panel hidden" id="play">
+ <div class="row" style="justify-content:space-between"><div><b>房间：<span id="roomLabel"></span></b> <span class="tag" id="conn">连接中</span></div><button id="copy">复制邀请链接</button></div>
+ <div class="hud"><span id="status">等待队友加入…</span><span id="count">0 位玩家</span></div>
+ <div class="players" id="players"></div>
+ <canvas id="game" width="960" height="500"></canvas>
+ <div class="hud"><span id="progress">队伍进度：0%</span><span id="rope">绳索：--</span></div>
+ <div class="row"><button id="start" class="primary">开始 / 重新开始</button><button id="leave">离开房间</button></div>
+ <p class="controls">本机操作：<kbd>A</kbd>/<kbd>D</kbd> 移动，<kbd>W</kbd> 跳跃；也支持方向键。每位玩家都使用自己的键盘。当前在线版本最多 12 人。</p>
+</section>
+<div id="notice"></div>
+<section class="panel controls"><b style="color:white">玩法说明</b><br>• 所有玩家通过房间号进入同一局，玩家位置会实时广播给其他电脑。<br>• 每位玩家与队伍中的下一位玩家由绳索相连，队伍需要保持距离。<br>• 红色尖刺和坑洞会让队伍失败；全员进入绿色出口才算获胜。<br>• 这是可部署的在线原型，房间服务运行在你部署的服务器上，不依赖同一 Wi-Fi。</section>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),canvas=$('game'),ctx=canvas.getContext('2d');
+const COLORS=['#3699ed','#f0645d','#54b879','#b17be7','#e6a642','#35b9b5','#e779ae','#8291a5'];
+const MAP={end:2450,rope:175,plats:[[0,420,470],[570,420,340],[1010,420,350],[1480,420,330],[1920,420,700],[380,345,130],[760,335,140],[1190,350,130],[1640,340,140],[2070,340,150]],spikes:[[470,420,100],[910,420,100],[1360,420,120],[1810,420,110]]};
+let ws=null,id=null,room='',others=new Map(),local={x:90,y:390,vx:0,vy:0,face:1,ground:false,jumpReady:true},keys={},active=false,won=false,failed=false,camera=0,last=0,raf=0;
+function notice(t){$('notice').textContent=t}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function connect(){
+ let name=$('name').value.trim()||'玩家';room=$('room').value.trim().toUpperCase();
+ const proto=location.protocol==='https:'?'wss':'ws';
+ ws=new WebSocket(proto+'://'+location.host);
+ ws.onopen=()=>{send({type:'join',room,name});$('conn').textContent='已连接';$('conn').style.color='#8fe0a4'};
+ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
+  if(m.type==='welcome'){id=m.id;room=m.room;$('roomLabel').textContent=room;$('room').value=room;history.replaceState({},'',location.pathname+'?room='+room);$('lobby').classList.add('hidden');$('play').classList.remove('hidden');notice('房间创建成功！复制链接邀请朋友。'}
+  if(m.type==='room'){others.clear();m.players.forEach(p=>{if(p.id!==id)others.set(p.id,p)});renderPlayers(m.players);$('count').textContent=m.players.length+' 位玩家';}
+  if(m.type==='state'&&m.id!==id){let p=others.get(m.id);if(p)Object.assign(p,{x:m.x,y:m.y,face:m.face});}
+  if(m.type==='event'){if(m.event==='start')begin();if(m.event==='reset')begin();if(m.event==='win')$('status').textContent=m.by+' 宣布队伍抵达终点！';}
+  if(m.type==='error')notice(m.message);
+ };
+ ws.onclose=()=>{$('conn').textContent='连接断开';notice('与房间服务器断开连接。')};
+}
+function renderPlayers(list){$('players').innerHTML=list.map((p,i)=>'<span class="player" style="border-color:'+p.color+'">'+p.name+(p.id===id?'（你）':'')+'</span>').join('')}
+function begin(){local={x:90,y:390,vx:0,vy:0,face:1,ground:false,jumpReady:true};camera=0;active=true;won=false;failed=false;last=0;cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);$('status').textContent='出发！互相照应';}
+function key(e,on){let k=e.key.toLowerCase();if(['arrowleft','arrowright','arrowup',' '].includes(k))e.preventDefault();if(on&&k==='r'){begin();send({type:'event',event:'reset'});return}keys[k]=on}
+window.addEventListener('keydown',e=>key(e,true));window.addEventListener('keyup',e=>key(e,false));window.addEventListener('blur',()=>keys={});
+function all(){return [{...local,id,color:'#3699ed',name:'你'},...Array.from(others.values())].sort((a,b)=>a.x-b.x)}
+function physics(dt){
+ let s=Math.min(dt/16.67,2),old=local.y;local.ground=false;
+ let dir=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+ local.vx=(local.vx+dir*.6*s)*Math.pow(.83,s);local.vx=Math.max(-4.5,Math.min(4.5,local.vx));if(dir)local.face=dir;
+ let jump=keys.w||keys.arrowup;
+ if(jump&&!local.ground&&local.jumpReady){local.vy=-11;local.jumpReady=false}if(!jump)local.jumpReady=true;
+ local.vy=Math.min(13,local.vy+.48*s);local.x+=local.vx*s;local.y+=local.vy*s;
+ for(let p of MAP.plats)if(local.x+9>p[0]&&local.x-9<p[0]+p[2]&&old<=p[1]&&local.y>=p[1]&&local.vy>=0){local.y=p[1];local.vy=0;local.ground=true}
+ if(local.y>560||MAP.spikes.some(p=>local.x+8>p[0]&&local.x-8<p[0]+p[2]&&local.y>p[1]-27&&local.y<p[1]+10)){failed=true;active=false;$('status').textContent='你倒下了！按 R 重试';}
+ let team=all(),ordered=team.sort((a,b)=>a.x-b.x),max=0;
+ for(let i=0;i<ordered.length-1;i++)max=Math.max(max,Math.hypot(ordered[i+1].x-ordered[i].x,ordered[i+1].y-ordered[i].y));
+ // Local rope links are visual/soft warning in this browser MVP; server relays positions.
+ $('rope').textContent='相邻队员最大距离：'+Math.round(max);
+ camera=Math.max(0,Math.min(MAP.end-500,(local.x-360)));
+ $('progress').textContent='队伍进度：'+Math.round(Math.min(100,local.x/MAP.end*100))+'%';
+ send({type:'state',x:local.x,y:local.y,face:local.face});
+ if(local.x>MAP.end-60){$('status').textContent='你已抵达终点，等待队友！';send({type:'event',event:'win'});}
+}
+function drawPlayer(p,label){
+ ctx.strokeStyle=p.color||'#3699ed';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.arc(p.x,p.y-39,8,0,7);ctx.stroke();ctx.beginPath();ctx.moveTo(p.x,p.y-31);ctx.lineTo(p.x,p.y-12);ctx.lineTo(p.x-8,p.y);ctx.moveTo(p.x,p.y-12);ctx.lineTo(p.x+8,p.y);ctx.moveTo(p.x,p.y-24);ctx.lineTo(p.x+10*(p.face||1),p.y-16);ctx.moveTo(p.x,p.y-24);ctx.lineTo(p.x-10*(p.face||1),p.y-16);ctx.stroke();ctx.fillStyle=p.color||'#3699ed';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText(label,p.x,p.y-53);
+}
+function draw(){
+ ctx.clearRect(0,0,960,500);let sky=ctx.createLinearGradient(0,0,0,500);sky.addColorStop(0,'#a6d4e9');sky.addColorStop(1,'#e9e6d4');ctx.fillStyle=sky;ctx.fillRect(0,0,960,500);
+ ctx.save();ctx.translate(-camera*.22,0);for(let i=0;i<18;i++){ctx.fillStyle=i%2?'#9fbea9':'#a9c9b1';ctx.beginPath();ctx.arc(i*180,440,100,Math.PI,0);ctx.fill()}ctx.restore();
+ ctx.save();ctx.translate(-camera,0);
+ for(let p of MAP.plats){ctx.fillStyle='#50675a';ctx.fillRect(p[0],p[1],p[2],120);ctx.fillStyle='#80aa70';ctx.fillRect(p[0],p[1],p[2],8)}
+ for(let p of MAP.spikes){ctx.fillStyle='#d94e51';for(let x=p[0];x<p[0]+p[2];x+=18){ctx.beginPath();ctx.moveTo(x,p[1]);ctx.lineTo(x+9,p[1]-19);ctx.lineTo(x+18,p[1]);ctx.fill()}}
+ ctx.fillStyle='#27895d';ctx.fillRect(MAP.end,315,13,105);ctx.fillStyle='#48c48b';ctx.fillRect(MAP.end+13,315,65,105);ctx.fillStyle='#245d43';ctx.font='bold 17px monospace';ctx.fillText('EXIT',MAP.end+10,300);
+ let team=all().sort((a,b)=>a.x-b.x);ctx.strokeStyle='#e7b04b';ctx.lineWidth=3;for(let i=0;i<team.length-1;i++){ctx.beginPath();ctx.moveTo(team[i].x,team[i].y-22);ctx.lineTo(team[i+1].x,team[i+1].y-22);ctx.stroke()}
+ team.forEach((p,i)=>drawPlayer(p,p.name||('P'+(i+1))));
+ ctx.restore();
+ ctx.fillStyle='#ffffffc9';ctx.fillRect(15,15,180,11);ctx.fillStyle='#378bb1';ctx.fillRect(15,15,180*Math.min(1,local.x/MAP.end),11);ctx.fillStyle='#243b4b';ctx.font='bold 12px monospace';ctx.fillText('PROGRESS',15,40);
+}
+function loop(t){if(!active)return;let dt=last?Math.min(40,t-last):16.67;last=t;physics(dt);draw();if(active)raf=requestAnimationFrame(loop)}
+$('join').onclick=connect;
+$('start').onclick=()=>{begin();send({type:'event',event:'start'})};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);notice('邀请链接已复制！')}catch{notice('请复制浏览器地址栏链接分享。')}};
+$('leave').onclick=()=>{if(ws)ws.close();$('play').classList.add('hidden');$('lobby').classList.remove('hidden');active=false;history.replaceState({},'',location.pathname)};
+$('room').value=new URLSearchParams(location.search).get('room')||'';
+})();
+</script></body></html>
