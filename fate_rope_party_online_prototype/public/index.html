@@ -51,7 +51,7 @@ function connect(){
  ws=new WebSocket(proto+'://'+location.host);
  ws.onopen=()=>{send({type:'join',room,name});$('conn').textContent='已连接';$('conn').style.color='#8fe0a4'};
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
-  if(m.type==='welcome'){id=m.id;room=m.room;$('roomLabel').textContent=room;$('room').value=room;history.replaceState({},'',location.pathname+'?room='+room);$('lobby').classList.add('hidden');$('play').classList.remove('hidden');notice('房间创建成功！复制链接邀请朋友。'}
+  if(m.type==='welcome'){id=m.id;room=m.room;$('roomLabel').textContent=room;$('room').value=room;history.replaceState({},'',location.pathname+'?room='+room);$('lobby').classList.add('hidden');$('play').classList.remove('hidden');notice('房间创建成功！复制链接邀请朋友。');}
   if(m.type==='room'){others.clear();m.players.forEach(p=>{if(p.id!==id)others.set(p.id,p)});renderPlayers(m.players);$('count').textContent=m.players.length+' 位玩家';}
   if(m.type==='state'&&m.id!==id){let p=others.get(m.id);if(p)Object.assign(p,{x:m.x,y:m.y,face:m.face});}
   if(m.type==='event'){if(m.event==='start')begin();if(m.event==='reset')begin();if(m.event==='win')$('status').textContent=m.by+' 宣布队伍抵达终点！';}
