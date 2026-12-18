@@ -1,25 +1,25 @@
-# 命运之绳 PARTY 2.0
+# 命运之绳 PARTY 3.0
 
-这是一个可部署到 Render 的在线多人合作平台跳跃游戏升级包。
+原创多人合作平台跳跃游戏升级包，适用于现有 Render Node Web Service。
 
-## 2.0 已实现
-- 每个房间最多 8 名玩家，保留原有 `/` 和 `?room=房间号` 邀请链接方式。
-- 服务端权威模拟：玩家输入发往服务器，服务器统一计算移动、重力、平台碰撞、尖刺/掉落、复活、钥匙、机关和胜利状态。
-- 服务器每 60Hz 模拟，约 20Hz 广播状态；客户端对服务端状态做平滑插值，减少不同电脑看到的轨迹差异。
-- 真正的单向绳长约束：相邻队员超过最大绳长时，服务器进行位置约束和速度冲量修正，绳子会绷紧并牵引队友。
-- 原创可爱像素风角色、关卡场景、钥匙、双压力板、大门、检查点和终点。
-- 桌面键盘与移动端触控按钮。
+## 文件结构
+- `package.json`
+- `server.js`
+- `public/index.html`
 
-## Render 部署（保留当前服务）
-1. 先备份 GitHub 仓库当前版本。
-2. 将此项目中的 `server.js`、`package.json` 和 `public/index.html` 覆盖到原仓库对应位置。若仓库结构是 `fate_rope_party_online_prototype/`，请覆盖该目录内的文件，不要再额外套一层文件夹。
-3. 保持 Render 的 Root Directory 为 `fate_rope_party_online_prototype`（以仓库实际目录为准）。
-4. Build Command: `npm install`
-5. Start Command: `npm start`
-6. Commit 到 GitHub 后等待 Render 自动部署，或在 Render 点 Manual Deploy → Deploy latest commit。
-7. 原服务地址和房间链接形式保持不变：`https://rope-party-online.onrender.com/?room=705`。
+## 部署到现有 Render 服务
+1. 先备份 GitHub 仓库及 Render 当前版本。
+2. 将本目录中的 `package.json`、`server.js` 和 `public/index.html` 分别替换到仓库对应位置。
+3. 注意 `public/index.html` 必须放在 `public` 文件夹内，不要放到仓库根目录。
+4. 提交/上传到 GitHub 的 `main` 分支，等待 Render 自动部署显示 Live。
+5. 保持现有 Render 服务，不要创建新服务；原域名和房间链接格式保持不变。
+
+## 3.0 内容
+- 房间最多 8 人
+- 服务端权威角色移动、重力、平台落地、队友阻挡/踩踏、短绳约束
+- 五个关卡、关卡选择、全员到达后自动进入下一关
+- 两人同时压住黄色踏板开门
+- 纯色浅蓝背景、原创圆润卡通角色与简洁 pastel 平台美术
 
 ## 注意
-- 这版采用简化的自研平台物理和绳长约束，并非成熟商业物理引擎；应先用 2 台电脑、2–4 名玩家实测，再逐步调校绳长、拉力和碰撞。
-- Render 免费实例休眠会造成首次唤醒延迟；这不是游戏同步代码导致的。
-- 目前房间状态存于单个 Node 进程内，不适合多实例横向扩展；上线前建议先保持单实例。
+这是可继续迭代的游戏版本。当前关卡使用服务端固定关卡数据；建议部署后先用两台设备测试移动、踩踏、绳索和自动换关，再开放给更多玩家。
