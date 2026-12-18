@@ -68,13 +68,13 @@ function tick(room, now) {
   for (const p of players) {
     const oldX=p.x, oldY=p.y, input=p.input;
     const dir=(input.right?1:0)-(input.left?1:0);
-    const accel=p.ground?1050:760, max=p.ground?285:260;
+    const accel=p.ground?1250:900, max=p.ground?330:300;
     p.vx += dir*accel*dt;
     if (!dir) p.vx *= Math.pow(p.ground?0.0008:0.16,dt);
     p.vx=Math.max(-max,Math.min(max,p.vx));
-    if (input.jump && !p.jumpWas && p.ground) { p.vy=-570;p.ground=false; }
+    if (input.jump && !p.jumpWas && p.ground) { p.vy=-800;p.ground=false; }
     p.jumpWas=input.jump;
-    p.vy=Math.min(760,p.vy+1500*dt);
+    p.vy=Math.min(900,p.vy+1350*dt);
     p.x+=p.vx*dt;p.y+=p.vy*dt;
     if (dir) p.face=dir;
     p.anim += Math.abs(p.vx)*dt/35;
