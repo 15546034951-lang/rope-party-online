@@ -1,25 +1,31 @@
-# 命运之绳 PARTY 3.0
+# 命运之绳 PARTY 3.1
 
-原创多人合作平台跳跃游戏升级包，适用于现有 Render Node Web Service。
+这是在 PARTY 3.0 基础上的体验修复版，继续使用原有 Render Node Web Service、WebSocket 房间和 `?room=房间号` 邀请链接。
 
 ## 文件结构
-- `package.json`
-- `server.js`
-- `public/index.html`
 
-## 部署到现有 Render 服务
-1. 先备份 GitHub 仓库及 Render 当前版本。
-2. 将本目录中的 `package.json`、`server.js` 和 `public/index.html` 分别替换到仓库对应位置。
-3. 注意 `public/index.html` 必须放在 `public` 文件夹内，不要放到仓库根目录。
-4. 提交/上传到 GitHub 的 `main` 分支，等待 Render 自动部署显示 Live。
-5. 保持现有 Render 服务，不要创建新服务；原域名和房间链接格式保持不变。
+```text
+party31/
+├── package.json
+├── server.js
+└── public/
+    └── index.html
+```
 
-## 3.0 内容
-- 房间最多 8 人
-- 服务端权威角色移动、重力、平台落地、队友阻挡/踩踏、短绳约束
-- 五个关卡、关卡选择、全员到达后自动进入下一关
-- 两人同时压住黄色踏板开门
-- 纯色浅蓝背景、原创圆润卡通角色与简洁 pastel 平台美术
+## Render 设置
 
-## 注意
-这是可继续迭代的游戏版本。当前关卡使用服务端固定关卡数据；建议部署后先用两台设备测试移动、踩踏、绳索和自动换关，再开放给更多玩家。
+- Root Directory：如果把这三个文件直接放在原仓库的 `fate_rope_party_online_prototype` 目录内，保留原来的 Root Directory。
+- Build Command：`npm install`
+- Start Command：`npm start`
+
+## 3.1 内容
+
+- 单一入门关卡，移除不可用的关卡选择。
+- 2–8 人房间与原有邀请链接形式。
+- 服务端统一处理玩家移动、跳跃、平台落地、玩家间站立/阻挡、尖刺重生和队伍绳索最大长度约束。
+- 跳跃高度和空中控制增强；平台采用薄平台碰撞，避免大块地形造成隐形墙感。
+- 绳索采用带下垂弧度的二次曲线绘制。
+- 角色使用圆润原创造型，按服务器状态绘制，避免重叠时闪烁。
+- 游戏画布按窗口尺寸自适应；通关后有彩带与烟花庆祝。
+
+注意：这是一版需要在 Render 上线后进行多人实机调校的迭代原型。建议先用两台电脑同一房间测试移动、跳跃、踩队友、绳索和通关判定。

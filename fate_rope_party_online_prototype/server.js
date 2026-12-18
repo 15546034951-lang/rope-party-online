@@ -1,57 +1,129 @@
-const http=require('http'),fs=require('fs'),path=require('path'),WebSocket=require('ws');
-const PORT=process.env.PORT||3000,ROOT=path.join(__dirname,'public'),rooms=new Map();
-const LEVELS=[
- {name:'软糖起步',width:1500,spawn:[90,0],exit:[1370,420],plats:[[0,460,420,40],[500,460,330,40],[910,460,590,40],[260,365,130,18],[620,350,140,18],[1030,360,140,18]],hazards:[[420,460,80,20],[830,460,80,20]],plate:[690,332,70,18],gate:[1160,340,24,120]},
- {name:'搭档高台',width:1660,spawn:[80,0],exit:[1530,400],plats:[[0,460,330,40],[410,460,280,40],[770,460,280,40],[1160,460,500,40],[250,360,130,18],[520,330,130,18],[880,350,130,18],[1260,330,120,18]],hazards:[[330,460,80,20],[690,460,80,20],[1050,460,110,20]],plate:[900,332,65,18],gate:[1390,330,24,130]},
- {name:'绳索协奏',width:1800,spawn:[80,0],exit:[1670,420],plats:[[0,460,300,40],[380,460,250,40],[710,460,260,40],[1060,460,250,40],[1400,460,400,40],[210,360,110,18],[480,340,120,18],[800,350,120,18],[1150,340,120,18],[1450,350,100,18]],hazards:[[300,460,80,20],[630,460,80,20],[970,460,90,20],[1310,460,90,20]],plate:[1190,322,70,18],gate:[1550,330,24,130]},
- {name:'移动默契',width:1900,spawn:[80,0],exit:[1770,410],plats:[[0,460,360,40],[450,460,270,40],[810,460,270,40],[1170,460,260,40],[1520,460,380,40],[280,350,120,18],[580,330,120,18],[930,340,120,18],[1280,330,120,18],[1600,340,100,18]],hazards:[[360,460,90,20],[720,460,90,20],[1080,460,90,20],[1430,460,90,20]],plate:[1320,312,70,18],gate:[1690,320,24,140]},
- {name:'最后的同心协力',width:2100,spawn:[70,0],exit:[1970,410],plats:[[0,460,300,40],[390,460,240,40],[720,460,260,40],[1080,460,240,40],[1420,460,250,40],[1760,460,340,40],[210,350,110,18],[500,330,110,18],[820,330,110,18],[1180,320,110,18],[1500,330,110,18],[1810,330,100,18]],hazards:[[300,460,90,20],[630,460,90,20],[980,460,100,20],[1320,460,100,20],[1670,460,90,20]],plate:[1530,312,70,18],gate:[1900,320,24,140]}
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const WebSocket = require('ws');
+const PORT = process.env.PORT || 3000;
+const ROOT = path.join(__dirname, 'public');
+const rooms = new Map();
+const W = 2600, FLOOR = 620, MAX_PLAYERS = 8, ROPE_MAX = 190;
+const PLATFORMS = [
+  {x:0,y:FLOOR,w:520,h:28}, {x:590,y:FLOOR,w:520,h:28},
+  {x:1180,y:FLOOR,w:560,h:28}, {x:1810,y:FLOOR,w:790,h:28},
+  {x:330,y:520,w:130,h:20}, {x:780,y:510,w:150,h:20},
+  {x:1370,y:510,w:150,h:20}, {x:1980,y:500,w:160,h:20}
 ];
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-function send(ws,o){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(o));}
-function publicRoom(r){return {type:'room',room:r.code,players:[...r.players.values()].map(p=>({id:p.id,name:p.name,color:p.color})),level:r.level,started:r.started};}
-function broadcast(r,o){for(const p of r.players.values())send(p.ws,o);}
-function freshPlayer(id,name,color,index){return {id,name,color,x:90+index*24,y:0,vx:0,vy:0,face:1,onGround:false,input:{left:false,right:false,jump:false},jumpLock:false,respawn:0,checkpoint:0};}
-function resetPlayers(r){let L=LEVELS[r.level];let i=0;for(const p of r.players.values()){p.x=L.spawn[0]+i*27;p.y=L.spawn[1];p.vx=p.vy=0;p.respawn=0;i++;}}
-function rectHit(x,y,w,h,r){return x<r[0]+r[2]&&x+w>r[0]&&y<r[1]+r[3]&&y+h>r[1];}
-function updateRoom(r){if(!r.started||r.transition>0){if(r.transition>0){r.transition--;if(!r.transition){if(r.level<LEVELS.length-1){r.level++;resetPlayers(r);broadcast(r,{type:'level',level:r.level,name:LEVELS[r.level].name});}else{r.started=false;r.complete=true;broadcast(r,{type:'complete'});}}}return;}
- const L=LEVELS[r.level],ps=[...r.players.values()];if(!ps.length)return;
- const plate=L.plate,gate=L.gate;let onPlate=ps.filter(p=>!p.respawn&&rectHit(p.x,p.y+30,24,6,plate)).length;const gateOpen=onPlate>=2;
- for(const p of ps){if(p.respawn>0){p.respawn--;if(!p.respawn){p.x=L.spawn[0];p.y=L.spawn[1];p.vx=p.vy=0;}continue;}
-  const dir=(p.input.right?1:0)-(p.input.left?1:0);p.vx=clamp((p.vx+dir*.62)*.84,-4.7,4.7);if(dir)p.face=dir;
-  if(p.input.jump&&!p.jumpLock&&p.onGround){p.vy=-11.6;p.onGround=false;p.jumpLock=true;}if(!p.input.jump)p.jumpLock=false;
-  p.vy=Math.min(13,p.vy+.52);let oldX=p.x,oldY=p.y;p.x=clamp(p.x+p.vx,8,L.width-28);p.y+=p.vy;p.onGround=false;
-  // Solid platform collision from top, underside and sides.
-  for(const q of L.plats){const hit=rectHit(p.x+5,p.y,18,34,q);if(!hit)continue;
-   if(oldY+34<=q[1]+4&&p.vy>=0){p.y=q[1]-34;p.vy=0;p.onGround=true;}
-   else if(oldY>=q[1]+q[3]-4&&p.vy<0){p.y=q[1]+q[3];p.vy=0;}
-   else if(oldX+23<=q[0]&&p.vx>0){p.x=q[0]-23;p.vx=0;}else if(oldX+5>=q[0]+q[2]&&p.vx<0){p.x=q[0]+q[2]-5;p.vx=0;}
-  }
-  // Closed co-op gate is a solid wall.
-  if(!gateOpen&&rectHit(p.x+5,p.y,18,34,gate)){if(oldX+23<=gate[0])p.x=gate[0]-23;else if(oldX+5>=gate[0]+gate[2])p.x=gate[0]+gate[2]-5;p.vx=0;}
-  // hazard reset
-  if(L.hazards.some(h=>rectHit(p.x+5,p.y+5,18,28,h))||p.y>570){p.respawn=30;p.vx=p.vy=0;}
- }
- // Player body collision; standing on a teammate is supported.
- for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){let a=ps[i],b=ps[j];if(a.respawn||b.respawn)continue;let ax=a.x+5, bx=b.x+5, overlap=23-Math.abs(ax-bx);if(overlap<=0)continue;
-  let aBottom=a.y+34,bBottom=b.y+34;
-  if(aBottom<=b.y+9&&aBottom>=b.y-5&&a.vy>=0&&Math.abs(ax-bx)<21){a.y=b.y-34;a.vy=0;a.onGround=true;}
-  else if(bBottom<=a.y+9&&bBottom>=a.y-5&&b.vy>=0&&Math.abs(ax-bx)<21){b.y=a.y-34;b.vy=0;b.onGround=true;}
-  else if(Math.abs(a.y-b.y)<27){let push=overlap/2;a.x-=Math.sign(ax-bx||1)*push;b.x+=Math.sign(ax-bx||1)*push;a.vx*=.72;b.vx*=.72;}
- }
- // Server-authoritative elastic rope between neighbors in join order.
- for(let i=0;i<ps.length-1;i++){let a=ps[i],b=ps[i+1];if(a.respawn||b.respawn)continue;let dx=(b.x+16)-(a.x+16),dy=(b.y+17)-(a.y+17),d=Math.hypot(dx,dy),max=142;if(d>max){let excess=d-max,nx=dx/d,ny=dy/d,correction=(d-max)*.48;a.x+=nx*correction;a.y+=ny*correction;b.x-=nx*correction;b.y-=ny*correction;let rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(rel>0){a.vx+=nx*rel*.38;a.vy+=ny*rel*.38;b.vx-=nx*rel*.38;b.vy-=ny*rel*.38;}}}
- const everyoneOut=ps.length>=2&&ps.every(p=>!p.respawn&&p.x+24>L.exit[0]-20&&p.x<L.exit[0]+55&&p.y+34>L.exit[1]-90);
- if(everyoneOut)r.transition=90;
- r.snapshotTick=(r.snapshotTick||0)+1;if(r.snapshotTick%1===0){broadcast(r,{type:'snapshot',level:r.level,players:ps.map(p=>({id:p.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),vx:+p.vx.toFixed(2),vy:+p.vy.toFixed(2),face:p.face,onGround:p.onGround,respawn:p.respawn})),gateOpen,onPlate,rope:ps.slice(0,-1).reduce((m,p,i)=>Math.max(m,Math.hypot(ps[i+1].x-p.x,ps[i+1].y-p.y)),0)});}
+const SPIKES = [{x:430,y:FLOOR-18,w:48,h:18},{x:970,y:FLOOR-18,w:48,h:18},{x:1550,y:FLOOR-18,w:48,h:18},{x:2160,y:FLOOR-18,w:48,h:18}];
+const COLORS = ['#ff8f9c','#68b9ff','#ffc66e','#9b8cff','#70d6ad','#ffad72','#78dce0','#e5a0db'];
+function send(ws, data) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); }
+function publicPlayers(room) { return [...room.players.values()].map(p => ({id:p.id,name:p.name,color:p.color,x:p.x,y:p.y,vx:p.vx,vy:p.vy,face:p.face,ground:p.ground,anim:p.anim})); }
+function broadcast(room, data) { for (const p of room.players.values()) send(p.ws, data); }
+function snapshot(room) { broadcast(room, {type:'snapshot',players:publicPlayers(room),started:room.started,won:room.won,serverTime:Date.now()}); }
+function resetRoom(room) {
+  let i=0; for (const p of room.players.values()) { p.x=90+i*42; p.y=FLOOR-18; p.vx=0;p.vy=0;p.face=1;p.ground=true;p.input={left:false,right:false,jump:false};p.jumpWas=false;p.anim=0;p.finished=false;i++; }
+  room.started=true; room.won=false; room.lastWinAt=0;
+  broadcast(room,{type:'event',event:'start'}); snapshot(room);
 }
-const server=http.createServer((req,res)=>{let pathname=decodeURIComponent((req.url||'/').split('?')[0]);let file=pathname==='/'?'index.html':pathname.replace(/^\/+/,''),full=path.join(ROOT,file);if(!full.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden');}fs.readFile(full,(e,d)=>{if(e){res.writeHead(404);return res.end('Not found');}res.writeHead(200,{'Content-Type':path.extname(full)==='.html'?'text/html; charset=utf-8':'application/octet-stream','Cache-Control':'no-store'});res.end(d);});});
-const wss=new WebSocket.Server({server});wss.on('connection',ws=>{let room=null,player=null;ws.on('message',raw=>{let m;try{m=JSON.parse(raw)}catch{return;}
- if(m.type==='join'){let code=String(m.room||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8)||Math.random().toString(36).slice(2,7).toUpperCase();let r=rooms.get(code);if(!r){r={code,players:new Map(),level:0,started:false,complete:false,transition:0};rooms.set(code,r);}if(r.players.size>=8){send(ws,{type:'error',message:'房间已满（最多8人）'});return;}const colors=['#ff8295','#65b8ff','#ffc85e','#a78bfa','#66d6b2','#ff9f6e','#8bc7ff','#f28fc7'];player=freshPlayer(Math.random().toString(36).slice(2,10),String(m.name||'玩家').slice(0,12),colors[r.players.size%8],r.players.size);player.ws=ws;room=r;r.players.set(player.id,player);send(ws,{type:'welcome',id:player.id,room:code});broadcast(r,publicRoom(r));if(r.started)send(ws,{type:'level',level:r.level,name:LEVELS[r.level].name});return;}
- if(!room||!player)return;
- if(m.type==='input'){player.input={left:!!m.left,right:!!m.right,jump:!!m.jump};}
- if(m.type==='start'){if(room.players.size>=2){room.level=clamp(Number(m.level)||0,0,4);room.started=true;room.complete=false;room.transition=0;resetPlayers(room);broadcast(room,{type:'start',level:room.level,name:LEVELS[room.level].name});}}
- if(m.type==='selectLevel'){if(!room.started&&room.players.size>=2){room.level=clamp(Number(m.level)||0,0,4);broadcast(room,{type:'levelSelected',level:room.level,name:LEVELS[room.level].name});}}
- if(m.type==='leave'){ws.close();}
- });ws.on('close',()=>{if(room&&player){room.players.delete(player.id);broadcast(room,publicRoom(room));if(!room.players.size)rooms.delete(room.code);}});
-});setInterval(()=>{for(const r of rooms.values())updateRoom(r);},1000/30);server.listen(PORT,()=>console.log('Party 3.0 listening on '+PORT));
+function createRoom(code) { return {code,players:new Map(),started:false,won:false,lastTick:Date.now(),lastSnapshot:0}; }
+function collideWorld(p, oldX, oldY) {
+  const hw=13, hh=18;
+  p.x=Math.max(hw,Math.min(W-hw,p.x));
+  p.ground=false;
+  // Solid thin platforms: resolve vertical landing/underside, then sides.
+  for (const q of PLATFORMS) {
+    const overlapX=p.x+hw>q.x && p.x-hw<q.x+q.w;
+    if (!overlapX) continue;
+    const oldBottom=oldY+hh, bottom=p.y+hh, oldTop=oldY-hh, top=p.y-hh;
+    if (p.vy>=0 && oldBottom<=q.y+3 && bottom>=q.y) { p.y=q.y-hh;p.vy=0;p.ground=true; }
+    else if (p.vy<0 && oldTop>=q.y+q.h-2 && top<=q.y+q.h) { p.y=q.y+q.h+hh;p.vy=0; }
+  }
+  // Player-to-player body collision, including standing on a teammate.
+  const room=p.room;
+  for (const other of room.players.values()) {
+    if (other===p) continue;
+    const ox=13, oy=18;
+    const horiz=Math.min(p.x+hw,other.x+ox)-Math.max(p.x-hw,other.x-ox);
+    if (horiz<=0) continue;
+    const oldBottom=oldY+hh, newBottom=p.y+hh, otherTop=other.y-oy;
+    if (p.vy>=0 && oldBottom<=otherTop+3 && newBottom>=otherTop && Math.abs(p.x-other.x)<25) {
+      p.y=otherTop-hh;p.vy=0;p.ground=true;
+    } else {
+      const vertical=Math.min(p.y+hh,other.y+oy)-Math.max(p.y-hh,other.y-oy);
+      if (vertical>0 && Math.abs(p.x-other.x)<26) {
+        const sign=p.x<other.x?-1:1;
+        p.x=other.x+sign*26;
+        p.vx*=0.55;
+      }
+    }
+  }
+  if (p.y>900) { p.x=Math.max(60,p.x-80);p.y=FLOOR-18;p.vx=0;p.vy=0; }
+  for (const s of SPIKES) if (p.x+11>s.x && p.x-11<s.x+s.w && p.y+17>s.y && p.y-17<s.y+s.h) {
+    p.x=Math.max(60,p.x-110);p.y=FLOOR-18;p.vx=0;p.vy=0;
+  }
+}
+function tick(room, now) {
+  if (!room.started || room.won) return;
+  const dt=Math.min(0.033,Math.max(0.008,(now-room.lastTick)/1000)); room.lastTick=now;
+  const players=[...room.players.values()];
+  for (const p of players) {
+    const oldX=p.x, oldY=p.y, input=p.input;
+    const dir=(input.right?1:0)-(input.left?1:0);
+    const accel=p.ground?1050:760, max=p.ground?285:260;
+    p.vx += dir*accel*dt;
+    if (!dir) p.vx *= Math.pow(p.ground?0.0008:0.16,dt);
+    p.vx=Math.max(-max,Math.min(max,p.vx));
+    if (input.jump && !p.jumpWas && p.ground) { p.vy=-570;p.ground=false; }
+    p.jumpWas=input.jump;
+    p.vy=Math.min(760,p.vy+1500*dt);
+    p.x+=p.vx*dt;p.y+=p.vy*dt;
+    if (dir) p.face=dir;
+    p.anim += Math.abs(p.vx)*dt/35;
+    collideWorld(p,oldX,oldY);
+  }
+  // Elastic maximum-length rope constraints between neighbors; deterministic server-side.
+  const ordered=[...players].sort((a,b)=>a.x-b.x);
+  for(let pass=0;pass<3;pass++) for(let i=0;i<ordered.length-1;i++) {
+    const a=ordered[i],b=ordered[i+1],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+    if(d>ROPE_MAX){const excess=(d-ROPE_MAX),nx=dx/d,ny=dy/d;const wa=a.ground?0.38:0.5,wb=b.ground?0.38:0.5,total=wa+wb;
+      a.x+=nx*excess*wa/total;b.x-=nx*excess*wb/total;
+      a.y+=ny*excess*wa/total;b.y-=ny*excess*wb/total;
+      const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(rel>0){a.vx+=nx*rel*.42*wb/total;b.vx-=nx*rel*.42*wa/total;a.vy+=ny*rel*.42*wb/total;b.vy-=ny*rel*.42*wa/total;}
+    }
+  }
+  for(const p of players) p.x=Math.max(13,Math.min(W-13,p.x));
+  const finishX= W-115;
+  if(players.length>=2 && players.every(p=>p.x>finishX)) {
+    room.won=true;broadcast(room,{type:'event',event:'win'});
+  }
+}
+const server=http.createServer((req,res)=>{
+  let pathname;try{pathname=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);return res.end('Bad request');}
+  const file=pathname==='/'?'index.html':pathname.replace(/^\/+/, '');
+  const full=path.resolve(ROOT,file);
+  if(!full.startsWith(ROOT+path.sep)&&full!==path.join(ROOT,'index.html')){res.writeHead(403);return res.end('Forbidden');}
+  fs.readFile(full,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found');}
+    const ext=path.extname(full);const type=ext==='.html'?'text/html; charset=utf-8':ext==='.js'?'text/javascript; charset=utf-8':ext==='.css'?'text/css; charset=utf-8':'application/octet-stream';
+    res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(data);
+  });
+});
+const wss=new WebSocket.Server({server});
+wss.on('connection',ws=>{
+  let room=null,player=null;
+  ws.on('message',raw=>{
+    let msg;try{msg=JSON.parse(raw);}catch{return;}
+    if(msg.type==='join'){
+      const code=String(msg.room||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8)||Math.random().toString(36).slice(2,7).toUpperCase();
+      room=rooms.get(code)||createRoom(code);rooms.set(code,room);
+      if(room.players.size>=MAX_PLAYERS){send(ws,{type:'error',message:'房间已满（最多8人）'});room=null;return;}
+      const i=room.players.size;player={id:Math.random().toString(36).slice(2,11),name:String(msg.name||'玩家').trim().slice(0,12)||'玩家',color:COLORS[i%COLORS.length],x:90+i*42,y:FLOOR-18,vx:0,vy:0,face:1,ground:true,anim:0,finished:false,input:{left:false,right:false,jump:false},jumpWas:false,ws,room};
+      room.players.set(player.id,player);send(ws,{type:'welcome',id:player.id,room:room.code});broadcast(room,{type:'room',players:publicPlayers(room)});snapshot(room);return;
+    }
+    if(!room||!player)return;
+    if(msg.type==='input') player.input={left:!!msg.left,right:!!msg.right,jump:!!msg.jump};
+    if(msg.type==='start') resetRoom(room);
+    if(msg.type==='ping') send(ws,{type:'pong',t:msg.t});
+  });
+  ws.on('close',()=>{if(room&&player){room.players.delete(player.id);broadcast(room,{type:'room',players:publicPlayers(room)});if(!room.players.size)rooms.delete(room.code);}});
+});
+setInterval(()=>{const now=Date.now();for(const room of rooms.values()){tick(room,now);if(now-room.lastSnapshot>=50){snapshot(room);room.lastSnapshot=now;}}},16);
+server.listen(PORT,()=>console.log('Mingyun Rope Party 3.1 listening on '+PORT));

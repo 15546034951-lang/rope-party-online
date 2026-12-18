@@ -1,8 +1,8 @@
 {
-  "name": "mingyun-rope-party-3",
-  "version": "3.0.0",
+  "name": "mingyun-rope-party",
+  "version": "3.1.0",
   "private": true,
-  "description": "Original online co-op rope platformer",
-  "scripts": {"start": "node server.js"},
-  "dependencies": {"ws": "^8.18.0"}
+  "description": "命运之绳 PARTY 3.1 - online co-op platformer",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" }
 }
